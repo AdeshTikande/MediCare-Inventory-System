@@ -1,42 +1,35 @@
-# Medicare+ – Medical Inventory Management System
+# Medicare+ Medical Inventory Management System
 
-## Project Description
-Medicare+ is a web-based Medical Inventory Management System developed to efficiently manage medicines, stock levels, and transactions in a medical store or pharmacy. The system helps in maintaining accurate records of medicines, monitoring inventory, and simplifying day-to-day medical store operations.
+A Django application for managing medicine inventory, sales, and reports.
 
-This project is developed using **Django** as the backend framework, while **HTML, CSS, and JavaScript** are used for designing a responsive and interactive frontend. The application demonstrates full-stack web development concepts, including database operations, authentication, and inventory management.
+## Run locally
 
-# also i had deploy the site on pythonanywhere.com 
-we can check by https://adeshtikande.pythonanywhere.com
-or 
-https://adeshtikande.pythonanywhere.com/login/
-username: admin
-password: admin123
----
+Requires Python 3.12 or newer.
 
-## Technologies Used
-- **Backend:** Django (Python)
-- **Frontend:** HTML, CSS, JavaScript
-- **Database:** SQLite
-- **Tools:** VS Code, Git, GitHub
+```bash
+python -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+export DEBUG=true
+export SECRET_KEY='local-only-secret'
+python manage.py migrate
+python manage.py createsuperuser
+python manage.py runserver
+```
 
----
+Open `http://127.0.0.1:8000/`. Local development uses `db.sqlite3`; it is not the production database.
 
-## Features
-- Medicine inventory management  
-- Add, update, and delete medicine records  
-- Stock quantity tracking  
-- User authentication and authorization  
-- Responsive and user-friendly interface  
-- Admin panel for managing inventory data  
+## Deploy to Render
 
----
+The repository includes a Render Blueprint in `render.yaml`.
 
-## Project Objective
-The main objective of Medicare+ is to automate the medical inventory process, reduce manual record-keeping, minimize stock errors, and ensure efficient management of medicines in a medical store or healthcare setup.
+1. Create a PostgreSQL database in Render. Choose a plan appropriate for the app's required data retention; database plans and persistence terms are set by Render.
+2. In Render, create a Blueprint from this repository and provide the database's **Internal Database URL** as `DATABASE_URL` when prompted. Keep the web service and database in the same region.
+3. Deploy. The Blueprint generates a `SECRET_KEY`, collects static files, runs database migrations, and starts the Django app with Gunicorn.
+4. After the first deploy, open the web service Shell and run `python manage.py createsuperuser` to create your own login.
 
----
+The app intentionally refuses to start in production without `SECRET_KEY` and `DATABASE_URL`. The committed SQLite database is not copied into PostgreSQL; migrate any data you need separately before using the new service.
 
-## How to Run the Project
-1. Clone the repository:
-   ```bash
-   git clone https://github.com/your-username/medicare-plus.git
+## Security
+
+Never commit production secrets or credentials. Previously published sample admin credentials and a Django secret should be treated as compromised: change the affected account password and replace any reused secret. Removing them from the current files does not remove them from Git history.
