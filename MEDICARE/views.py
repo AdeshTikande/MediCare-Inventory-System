@@ -2,6 +2,7 @@ from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth import login, logout
 from django.contrib.auth.forms import AuthenticationForm
+from django.db import transaction
 from django.db.models import Sum
 from django.utils import timezone
 from django.http import HttpResponse
@@ -42,7 +43,7 @@ def dashboard_view(request):
 
     # ROUND THESE NUMBERS TO 2 DECIMAL PLACES
     total_sales = round(Transaction.objects.aggregate(Sum('amount'))['amount__sum'] or 0, 2)
-    today_sales = round(Transaction.objects.filter(date__date=timezone.now().date()).aggregate(Sum('amount'))['amount__sum'] or 0, 2)
+    today_sales = round(Transaction.objects.filter(date__date=timezone.localdate()).aggregate(Sum('amount'))['amount__sum'] or 0, 2)
 
     low_stock = Product.objects.filter(quantity__lt=10, quantity__gt=0).count()
 
@@ -92,7 +93,7 @@ def inventory_view(request):
 # --- REPORT VIEW ---
 @login_required
 def report_view(request):
-    now = timezone.now()
+    now = timezone.localtime()
 
     # ROUND THE RETURN VALUE HERE
     def get_rev(start):
@@ -120,25 +121,34 @@ def add_product(request):
 
 @login_required
 def sell_product(request):
-    if request.method == 'POST':
-        p_id = request.POST.get('product_id')
-        qty = int(request.POST.get('qty'))
-        product = get_object_or_404(Product, id=p_id)
+    if request.method != 'POST':
+        return redirect('dashboard')
 
-        # --- NEW STOCK VALIDATION LOGIC ---
-        if product.quantity == 0:
-            messages.error(request, f"Error: '{product.name}' is Out of Stock!")
-        elif product.quantity < qty:
-            messages.error(request, f"Error: Insufficient stock! Only {product.quantity} left.")
+    try:
+        p_id = int(request.POST.get('product_id', ''))
+        qty = int(request.POST.get('qty', ''))
+    except ValueError:
+        messages.error(request, "Error: Select a medicine and enter a whole quantity.")
+        return redirect('dashboard')
+
+    payment = request.POST.get('payment')
+    if qty < 1 or payment not in dict(Transaction.PAYMENT_CHOICES):
+        messages.error(request, "Error: Check the quantity and payment method.")
+        return redirect('dashboard')
+
+    # Stock update and sale entry are saved together, or not at all
+    with transaction.atomic():
+        product = get_object_or_404(Product.objects.select_for_update(), id=p_id)
+        if product.quantity < qty:
+            messages.error(request, f"Error: Insufficient stock! Only {product.quantity} of '{product.name}' left.")
         else:
-            # Process Sale
-            total = product.price * qty
+            total = product.price * qty  # price always comes from the database
             Transaction.objects.create(
-                product=product, quantity=qty, amount=total, payment_method=request.POST.get('payment')
+                product=product, quantity=qty, amount=total, payment_method=payment
             )
             product.quantity -= qty
-            product.save()
-            messages.success(request, f"Sold {qty} x {product.name} successfully!")
+            product.save(update_fields=['quantity'])
+            messages.success(request, f"Sold {qty} x {product.name}. Bill total: ₹{total:.2f} ({payment}).")
 
     return redirect('dashboard')
 
@@ -159,10 +169,10 @@ def generate_pdf_report(request, timeframe):
 
     p.setFont("Helvetica", 12)
     p.drawString(50, height - 70, f"Period: {timeframe.capitalize()}")
-    p.drawString(50, height - 85, f"Generated: {timezone.now().strftime('%Y-%m-%d %H:%M')}")
+    p.drawString(50, height - 85, f"Generated: {timezone.localtime().strftime('%Y-%m-%d %H:%M')}")
 
     # --- DATE FILTERING ---
-    now = timezone.now()
+    now = timezone.localtime()
     if timeframe == 'day':
         start_date = now.replace(hour=0, minute=0, second=0, microsecond=0)
     elif timeframe == 'month':
@@ -200,7 +210,7 @@ def generate_pdf_report(request, timeframe):
                 p.setFont("Helvetica", 10) # Reset font
 
             # Write Data
-            p.drawString(50, y, str(txn.date.strftime('%Y-%m-%d')))
+            p.drawString(50, y, str(timezone.localtime(txn.date).strftime('%Y-%m-%d')))
             p.drawString(200, y, txn.product.name[:25]) # Truncate long names
             p.drawString(380, y, str(txn.quantity))
             p.drawString(450, y, f"{txn.amount:.2f}")
